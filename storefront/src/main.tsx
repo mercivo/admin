@@ -124,13 +124,8 @@ const applySeo = (data: PublishedSite, selectedProductId = routeProductId()) => 
   schema.textContent = JSON.stringify(product ? { '@context': 'https://schema.org', '@type': 'Product', name: metadata.productName, description, sku: product.sku, image: image ? [image] : undefined, brand: { '@type': 'Brand', name: siteName } } : { '@context': 'https://schema.org', '@type': 'Organization', name: siteName, url: canonical, description, ...(image ? { logo: image } : {}) });
 };
 
-const MercivoLogo = () => <div className="unavailable-brand" aria-label="Mercivo">
-  <svg width="48" height="48" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-    <rect width="32" height="32" rx="9" fill="url(#unavailableBrandGradient)" />
-    <defs><linearGradient id="unavailableBrandGradient" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse"><stop stopColor="#A899FF" /><stop offset="1" stopColor="#7C6EF5" /></linearGradient></defs>
-    <path d="M7 22V10L12.5 17L16 10L19.5 17L25 10V22" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-    <path d="M16 10L19 7L22 9" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
+const MercivoLogo = () => <div className="unavailable-brand">
+  <img src={`${import.meta.env.BASE_URL}mercivo-mark.svg`} width="48" height="48" alt="" />
   <span>Mercivo</span>
 </div>;
 
