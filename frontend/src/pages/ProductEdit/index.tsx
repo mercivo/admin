@@ -6,7 +6,6 @@ import {
   Plus,
   Trash2,
   X,
-  ExternalLink,
   AlertTriangle,
   CircleHelp,
   Info,
@@ -19,7 +18,7 @@ import type { CustomerLevel, GuestPricingPolicy } from '../../services/api/index
 import type { Product, ProductCategory } from '../../types';
 import { DEFAULT_CURRENCY_CONFIG, type CurrencyConfig } from '../../config/sales';
 
-type ProductVariant = { id?: string; specification: string; option: string; stock: number; surcharge: number; surcharges?: Record<string, number> };
+type ProductVariant = { id?: string; specification: string; option: string; stock: number; surcharge: number; surcharges?: Record<string, number>; sort?: number; createdAt?: string };
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
@@ -140,6 +139,7 @@ const ProductEditPage: React.FC = () => {
     const payload: Partial<Product> = {
       status: publishToSite ? 'published' as const : 'pending' as const,
       nameZh: form.nameZh || '未命名商品',
+      sortOrder: form.sortOrder ?? null,
       sku: form.sku || `PRODUCT-${Date.now()}`, basePrice: Number(form.currencyPrices?.[currencyConfig.defaultCurrency]?.basePrice) || 0, currencyPrices: form.currencyPrices || {}, variants, tags: form.tags || [],
       moq: Number(form.moq) || 0,
       category: form.category, img: form.images?.[0] || form.img || '', images: (form.images || (form.img ? [form.img] : [])).slice(0, 10), hot: form.badge === 'hot' || form.badge === 'bestseller', badge: form.badge || '', likeCount: Math.max(0, Number(form.likeCount) || 0),
@@ -166,7 +166,7 @@ const ProductEditPage: React.FC = () => {
 
   const handleAddVariant = () => {
     const surcharges = Object.fromEntries(currencyConfig.currencies.filter(item => item.enabled).map(item => [item.code, 0]));
-    setVariants(prev => [...prev, { specification: '', option: '', stock: 0, surcharge: 0, surcharges }]);
+    setVariants(prev => [...prev, { specification: '', option: '', stock: 0, surcharge: 0, surcharges, createdAt: new Date().toISOString() }]);
     showToast('规格已添加', 'success');
   };
 
@@ -242,9 +242,6 @@ const ProductEditPage: React.FC = () => {
         </div>
         <div className="flex items-center gap-2">
           {!id && productQuota && <QuotaUsage label="商品配额" used={productQuota.used} limit={productQuota.limit} onExhaustedClick={()=>navigate('/settings?tab=billing')}/>}
-          <button disabled={!id} onClick={() => id && navigate(`/products/${id}`)} className="flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs text-muted-foreground hover:bg-secondary disabled:opacity-50">
-            <ExternalLink className="w-3.5 h-3.5" />预览前台
-          </button>
         </div>
       </div>
 
@@ -313,7 +310,7 @@ const ProductEditPage: React.FC = () => {
                       <label className="text-sm font-normal text-foreground">规格表（尺寸 × 颜色）</label>
                       <button onClick={handleAddVariant} className="flex items-center gap-1 text-xs text-primary hover:underline"><Plus className="w-3 h-3" />添加规格行</button>
                     </div>
-                    <AppEditableTable rowKey={(_, index) => index} dataSource={variants} emptyText="暂无规格数据，请添加规格行" columns={[{ title: '规格' }, { title: '选项' }, { title: '库存', width: 120 }, { title: `额外加价（${currency}）`, width: 180 }, { title: '', width: 56, className: 'text-center' }]} renderRow={(variant, i) => [<Input value={variant.specification} placeholder="如：尺寸" onChange={e => setVariants(items => items.map((item, index) => index === i ? { ...item, specification: e.target.value } : item))} variant="borderless" size="small" />, <Input value={variant.option} placeholder="如：L" onChange={e => setVariants(items => items.map((item, index) => index === i ? { ...item, option: e.target.value } : item))} variant="borderless" size="small" />, <InputNumber value={variant.stock} disabled min={0} precision={0} variant="borderless" size="small" />, <InputNumber value={variant.surcharges?.[currency] ?? 0} min={0} precision={2} onChange={value => setVariants(items => items.map((item, index) => index === i ? { ...item, surcharges: { ...(item.surcharges || {}), [currency]: Number(value) || 0 }, surcharge: currency === currencyConfig.defaultCurrency ? Number(value) || 0 : item.surcharge } : item))} variant="borderless" size="small" />, <TableActionButton title="删除规格" tone="danger" onClick={() => setDeleteVariantIndex(i)}><Trash2 size={15}/></TableActionButton>]}/>
+                    <AppEditableTable rowKey={(_, index) => index} dataSource={variants} emptyText="暂无规格数据，请添加规格行" columns={[{ title: '排序', width: 90 }, { title: '规格' }, { title: '选项' }, { title: '库存', width: 120 }, { title: `额外加价（${currency}）`, width: 180 }, { title: '', width: 56, className: 'text-center' }]} renderRow={(variant, i) => [<InputNumber value={variant.sort ?? null} precision={0} placeholder="默认" onChange={value => setVariants(items => items.map((item, index) => index === i ? { ...item, sort: value === null ? undefined : Number(value) } : item))} variant="borderless" size="small" style={{ width: '100%' }} />, <Input value={variant.specification} placeholder="如：尺寸" onChange={e => setVariants(items => items.map((item, index) => index === i ? { ...item, specification: e.target.value } : item))} variant="borderless" size="small" />, <Input value={variant.option} placeholder="如：L" onChange={e => setVariants(items => items.map((item, index) => index === i ? { ...item, option: e.target.value } : item))} variant="borderless" size="small" />, <InputNumber value={variant.stock} disabled min={0} precision={0} variant="borderless" size="small" />, <InputNumber value={variant.surcharges?.[currency] ?? 0} min={0} precision={2} onChange={value => setVariants(items => items.map((item, index) => index === i ? { ...item, surcharges: { ...(item.surcharges || {}), [currency]: Number(value) || 0 }, surcharge: currency === currencyConfig.defaultCurrency ? Number(value) || 0 : item.surcharge } : item))} variant="borderless" size="small" />, <TableActionButton title="删除规格" tone="danger" onClick={() => setDeleteVariantIndex(i)}><Trash2 size={15}/></TableActionButton>]}/>
                     <p className="mt-2 text-xs text-muted-foreground">最终规格价格 = 基础单价 + 额外加价；规格库存由库存管理模块汇总，不可在商品页直接修改。</p>
                   </div>
                 </div>
@@ -380,15 +377,18 @@ const ProductEditPage: React.FC = () => {
           </div>
 
           <div className="order-1 backdrop-blur-xl bg-white/80 rounded-2xl border border-white/60 shadow-sm p-5">
-            <h3 className="font-normal text-foreground text-sm mb-3">商品分类</h3>
             <div className="space-y-5">
               <div>
-                <label className="text-xs font-normal text-muted-foreground mb-2 block">分类</label>
+                <label className="text-xs font-normal text-muted-foreground mb-2 block">商品分类</label>
                 <Select value={form.category || undefined} onChange={value => setForm(current => ({ ...current, category: value }))} placeholder="请选择商品分类" style={{ width: '100%' }} size="middle" variant="filled" options={categories.map(item => ({ value: item.code, label: item.label }))} />
                 {categories.length === 0 && <p className="mt-1.5 text-xs text-amber-600">请先前往商品分类添加分类项</p>}
               </div>
               <div>
-                  <label className="text-xs font-normal text-muted-foreground mb-2 block">标签</label>
+                <label htmlFor="product-sort-order" className="text-xs font-normal text-muted-foreground mb-2 block">商品序号</label>
+                <InputNumber id="product-sort-order" value={form.sortOrder ?? null} precision={0} min={0} max={2147483647} placeholder="留空按创建时间排序" onChange={sortOrder => setForm(current => ({ ...current, sortOrder }))} variant="filled" style={{ width: '100%' }} />
+              </div>
+              <div>
+                  <label className="text-xs font-normal text-muted-foreground mb-2 block">商品标签</label>
                     <div className="mb-2 flex gap-1 flex-wrap">
                       {(form.tags || []).map(t => (
                         <span key={t} className="px-2 py-0.5 bg-primary/10 text-primary rounded-full text-xs font-normal flex items-center gap-1">

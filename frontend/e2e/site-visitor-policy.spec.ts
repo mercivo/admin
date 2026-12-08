@@ -31,6 +31,43 @@ test('site design canvas applies the hidden guest price strategy', async ({ page
   await expect(canvas.getByText(/¥\s*88\.00/)).toHaveCount(0);
 });
 
+test('storefront detail preview shows larger thumbnails only for multiple images', async ({ page }) => {
+  await prepare(page, true, 'base');
+  const openDetail = () => page.goto('/site-preview/products/guest-product');
+  await openDetail();
+  await expect(page.locator('.product-gallery-main')).toBeVisible();
+  await expect(page.locator('.product-gallery-thumbnails')).toHaveCount(0);
+
+  const secondImage = product.img.replace('AAP///', 'AAD///');
+  await page.route('**/api/v1/storefront/product-pool?*', route => route.fulfill({
+    json: { data: { items: [{ ...product, images: [product.img, secondImage] }], total: 1, pageSize: 50, categories: [] } },
+  }));
+  await page.route('**/api/v1/public/site**', route => route.fulfill({
+    json: { data: {
+      siteId: 'site-1', versionId: 'version-1', version: 1, locale: 'zh_CN',
+      site: { name: '测试站点', slug: 'test-site', defaultLanguage: 'zh_CN', supportedLanguages: ['zh_CN'], defaultCurrency: 'CNY' },
+      config: {}, products: [{ ...product, images: [product.img, secondImage] }], categories: [],
+    } },
+  }));
+  const assertGallery = async () => {
+    const second = page.getByRole('button', { name: '查看第 2 张商品图片' });
+    await expect(second).toHaveCSS('width', '88px');
+    await expect(second).toHaveCSS('height', '88px');
+    await second.click();
+    await expect(second).toHaveAttribute('aria-pressed', 'true');
+  };
+  await openDetail();
+  await assertGallery();
+
+  await page.goto('/site-editor');
+  await page.locator('.site-renderer-root[data-device="desktop"]').getByText(product.nameZh, { exact: true }).click();
+  await assertGallery();
+
+  await page.goto(`${process.env.STOREFRONT_BASE_URL || 'http://localhost:8080'}/?site=test-site`);
+  await page.locator('.site-renderer-root').getByText(product.nameZh, { exact: true }).click();
+  await assertGallery();
+});
+
 test('site design toolbar renders compact icon actions with hover labels', async ({ page }) => {
   await prepare(page, true, 'base');
   await page.goto('/site-editor');

@@ -14,7 +14,7 @@ export const ProductTableCell: React.FC<ProductTableCellProps> = ({ product, cat
   return (
   <div className="flex w-[300px] max-w-full min-w-0 items-center gap-3">
     <div className="relative shrink-0">
-      <ProductImagePreview images={product.images?.length ? product.images : [product.img]} width={64} height={64} alt={product.nameZh || '商品图片'} buttonClassName="h-14 w-14 rounded-xl border border-border" className="h-full w-full object-contain" showHint={false} />
+      <ProductImagePreview images={product.images} fallbackImage={product.img} width={64} height={64} alt={product.nameZh || '商品图片'} buttonClassName="h-14 w-14 rounded-xl border border-border" className="h-full w-full object-contain" showHint={false} />
       {product.hot && <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-xs text-white">🔥</span>}
     </div>
     <div className="min-w-0 flex-1">

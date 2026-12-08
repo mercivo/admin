@@ -45,7 +45,7 @@ export class StorefrontService {
       if (categories.length) builder.andWhere('product.category IN (:...categories)', { categories });
     }
     if (query.keyword?.trim()) builder.andWhere('(product.name_zh LIKE :keyword OR product.sku LIKE :keyword)', { keyword: `%${query.keyword.trim()}%` });
-    const [items, total] = await builder.orderBy('product.updated_at', 'DESC').skip(pageOffset(query)).take(pageLimit(query)).getManyAndCount();
+    const [items, total] = await builder.orderBy('product.sort_order IS NULL', 'ASC').addOrderBy('product.sort_order', 'ASC').addOrderBy('product.created_at', 'DESC').addOrderBy('product.id', 'ASC').skip(pageOffset(query)).take(pageLimit(query)).getManyAndCount();
     const [counts, categoryEntries] = await Promise.all([
       this.productRepository.createQueryBuilder('product').select('product.category', 'category').addSelect('COUNT(product.id)', 'count').where('product.site_id = :siteId', { siteId }).andWhere('product.status = :status', { status: 'published' }).groupBy('product.category').getRawMany(),
       this.categoryRepository.find({ where: { siteId, status: 'enabled' }, order: { sort: 'ASC', createdAt: 'ASC' } }),

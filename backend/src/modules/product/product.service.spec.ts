@@ -23,7 +23,7 @@ describe('ProductService', () => {
   const exportImage = (width = 120, height = 90) => ({ buffer: imageBuffer, extension: 'png', width, height });
 
   beforeEach(() => {
-    queryBuilder = { where: jest.fn().mockReturnThis(), andWhere: jest.fn().mockReturnThis(), orderBy: jest.fn().mockReturnThis(), skip: jest.fn().mockReturnThis(), take: jest.fn().mockReturnThis(), select: jest.fn().mockReturnThis(), addSelect: jest.fn().mockReturnThis(), groupBy: jest.fn().mockReturnThis(), getRawMany: jest.fn().mockResolvedValue([]), getMany: jest.fn().mockResolvedValue([]), getManyAndCount: jest.fn().mockResolvedValue([[], 0]) };
+    queryBuilder = { where: jest.fn().mockReturnThis(), andWhere: jest.fn().mockReturnThis(), orderBy: jest.fn().mockReturnThis(), addOrderBy: jest.fn().mockReturnThis(), skip: jest.fn().mockReturnThis(), take: jest.fn().mockReturnThis(), select: jest.fn().mockReturnThis(), addSelect: jest.fn().mockReturnThis(), groupBy: jest.fn().mockReturnThis(), getRawMany: jest.fn().mockResolvedValue([]), getMany: jest.fn().mockResolvedValue([]), getManyAndCount: jest.fn().mockResolvedValue([[], 0]) };
     products = {
       find: jest.fn().mockResolvedValue([]), findOne: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(0),
       createQueryBuilder: jest.fn(() => queryBuilder), create: jest.fn(value => value), save: jest.fn(value => Promise.resolve({ id: 'product-1', ...value })), remove: jest.fn().mockResolvedValue(undefined), update: jest.fn().mockResolvedValue({ affected: 0 }),
@@ -66,6 +66,26 @@ describe('ProductService', () => {
   it('calculates a price range from base price and specification surcharges', async () => {
     const result = await service.create({ ...dto, variants: [{ specification: '尺寸', option: 'S', stock: 2, surcharge: 0 }, { specification: '尺寸', option: 'L', stock: 3, surcharge: 5 }] }, 'tenant-1', 'site-1');
     expect(result.price).toBe('10.00～15.00');
+  });
+
+  it('persists a product sort order and allows clearing it', async () => {
+    const created = await service.create({ ...dto, sortOrder: 0 }, 'tenant-1', 'site-1');
+    expect(created.sortOrder).toBe(0);
+    products.findOne.mockResolvedValue(created);
+    const updated = await service.update(created.id, { sortOrder: null }, 'site-1');
+    expect(updated.sortOrder).toBeNull();
+  });
+
+  it('sorts configured product attributes by number and falls back to creation order', () => {
+    const normalize = (variants: any[], existing: any[] = []) => (service as any).normalizeVariants(variants, existing, 'CNY');
+    const variants = normalize([
+      { id: 'default-new', specification: '材质', option: '棉', stock: 0, surcharge: 0, createdAt: '2026-02-01T00:00:00.000Z' },
+      { id: 'sort-later', specification: '颜色', option: '蓝', stock: 0, surcharge: 0, sort: 20, createdAt: '2026-01-01T00:00:00.000Z' },
+      { id: 'sort-first', specification: '尺寸', option: 'S', stock: 0, surcharge: 0, sort: 10, createdAt: '2026-03-01T00:00:00.000Z' },
+      { id: 'default-old', specification: '包装', option: '盒装', stock: 0, surcharge: 0, createdAt: '2026-01-15T00:00:00.000Z' },
+    ]);
+    expect(variants.map((variant: any) => variant.id)).toEqual(['sort-first', 'sort-later', 'default-old', 'default-new']);
+    expect(variants.every((variant: any) => variant.createdAt)).toBe(true);
   });
 
   it('rejects disabled or foreign-site categories', async () => {

@@ -16,6 +16,9 @@ export class Product {
   @Column({ name: 'sku', length: 100 })
   sku: string;
 
+  @Column({ name: 'sort_order', type: 'int', nullable: true })
+  sortOrder: number | null;
+
   @Column({ name: 'description', type: 'text', nullable: true })
   description: string;
 
@@ -32,7 +35,7 @@ export class Product {
   currencyPrices: Record<string, { basePrice: number; levelPrices: Record<string, number> }> | null;
 
   @Column({ type: 'json', nullable: true })
-  variants: Array<{ id: string; specification: string; option: string; stock: number; surcharge: number; surcharges?: Record<string, number> }> | null;
+  variants: Array<{ id: string; specification: string; option: string; stock: number; surcharge: number; surcharges?: Record<string, number>; sort?: number; createdAt?: string }> | null;
 
   @Column({ type: 'json', nullable: true })
   tags: string[] | null;

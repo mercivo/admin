@@ -2,7 +2,7 @@ import { StorefrontService } from './storefront.service';
 
 const builder = (result: unknown) => {
   const value: Record<string, jest.Mock> = {};
-  for (const method of ['where', 'andWhere', 'select', 'addSelect', 'groupBy', 'orderBy', 'skip', 'take']) value[method] = jest.fn(() => value);
+  for (const method of ['where', 'andWhere', 'select', 'addSelect', 'groupBy', 'orderBy', 'addOrderBy', 'skip', 'take']) value[method] = jest.fn(() => value);
   value.getManyAndCount = jest.fn().mockResolvedValue(result);
   value.getRawMany = jest.fn().mockResolvedValue(result);
   return value;

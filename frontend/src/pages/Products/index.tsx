@@ -840,7 +840,8 @@ const ProductsPage: React.FC = () => {
                 >
                   <div className="relative">
                     <ProductImagePreview
-                      images={product.images?.length ? product.images : [product.img]}
+                      images={product.images}
+                      fallbackImage={product.img}
                       width={400}
                       height={200}
                       alt={product.nameZh || '-'}

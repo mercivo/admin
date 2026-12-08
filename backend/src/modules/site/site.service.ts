@@ -190,7 +190,7 @@ export class SiteService implements OnModuleInit, OnModuleDestroy {
     const guestAccessEnabled = storefront.guestAccessEnabled !== false;
     const guestPricePercentage = Math.max(0, Number(storefront.guestPricePercentage) || 100);
     const displayCurrency = String(site.defaultCurrency || snapshot.site?.defaultCurrency || 'CNY').toUpperCase();
-    const products = liveProducts.map((product: Product) => {
+    const products = [...liveProducts].sort((a, b) => (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity)).map((product: Product) => {
       const currencyPrice = product.currencyPrices?.[displayCurrency];
       const basePrice = Number(currencyPrice?.basePrice ?? product.basePrice);
       const priceValue = guestMode === 'percentage' ? basePrice * guestPricePercentage / 100 : basePrice;

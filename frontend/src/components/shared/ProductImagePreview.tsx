@@ -5,6 +5,7 @@ import { ProductImage } from './ProductImage';
 
 interface ProductImagePreviewProps {
   images?: Array<string | null | undefined> | null;
+  fallbackImage?: string | null;
   initialIndex?: number;
   alt?: string;
   width: number;
@@ -20,6 +21,7 @@ const normalizedImages = (images?: Array<string | null | undefined> | null) =>
 /** Shared clickable product image and full-image lightbox used by upload, list and gallery views. */
 export const ProductImagePreview: React.FC<ProductImagePreviewProps> = ({
   images,
+  fallbackImage,
   initialIndex = 0,
   alt = '商品图片',
   width,
@@ -28,7 +30,10 @@ export const ProductImagePreview: React.FC<ProductImagePreviewProps> = ({
   buttonClassName = '',
   showHint = true,
 }) => {
-  const gallery = useMemo(() => normalizedImages(images), [images]);
+  const gallery = useMemo(() => {
+    const normalized = normalizedImages(images);
+    return normalized.length ? normalized : normalizedImages([fallbackImage]);
+  }, [images, fallbackImage]);
   const safeIndex = Math.min(Math.max(initialIndex, 0), Math.max(gallery.length - 1, 0));
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(safeIndex);
@@ -45,7 +50,7 @@ export const ProductImagePreview: React.FC<ProductImagePreviewProps> = ({
       <ProductImage image={gallery[safeIndex]} width={width} height={height} alt={alt} className={`absolute inset-0 h-full w-full min-h-0 min-w-0 object-contain ${className}`} />
       {showHint && gallery.length > 0 && <span className="absolute bottom-2 right-2 grid h-7 w-7 place-items-center rounded-full bg-black/55 text-white opacity-0 shadow transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true"><Expand className="h-3.5 w-3.5" /></span>}
     </button>
-    <AppModal open={open} title={alt} onCancel={() => setOpen(false)} footer={null} width="min(94vw, 1100px)" className="product-image-preview-modal" styles={{ body: { maxHeight: 'calc(100vh - 150px)', overflow: 'hidden', padding: 0 } }}>
+    <AppModal open={open} title={alt} onCancel={event => { event.stopPropagation(); setOpen(false); }} footer={null} width="min(94vw, 1100px)" className="product-image-preview-modal" modalRender={modal => <div onClick={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}>{modal}</div>} styles={{ body: { maxHeight: 'calc(100vh - 150px)', overflow: 'hidden', padding: 0 } }}>
       <div className="relative flex h-[calc(100vh-170px)] min-h-[320px] max-h-[820px] items-center justify-center overflow-hidden bg-white px-14 py-6">
         <ProductImage image={gallery[active]} width={1600} height={1600} alt={`${alt} ${active + 1}`} className="h-full w-full min-h-0 min-w-0 object-contain" />
         {gallery.length > 1 && <>

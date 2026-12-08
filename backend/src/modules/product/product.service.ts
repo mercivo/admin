@@ -59,7 +59,7 @@ export class ProductService {
   async findAll(siteId: string, query: ProductQueryDto = new ProductQueryDto()) {
     const builder = this.productRepository.createQueryBuilder('product').where('product.site_id = :siteId', { siteId });
     this.applyFilters(builder, query);
-    const [items, total] = await builder.orderBy('product.created_at', 'DESC').skip(pageOffset(query)).take(pageLimit(query)).getManyAndCount();
+    const [items, total] = await builder.orderBy('product.sort_order IS NULL', 'ASC').addOrderBy('product.sort_order', 'ASC').addOrderBy('product.created_at', 'DESC').addOrderBy('product.id', 'ASC').skip(pageOffset(query)).take(pageLimit(query)).getManyAndCount();
     const [balances, categoryRows] = await Promise.all([
       items.length ? this.balanceRepository.find({ where: { siteId, productId: In(items.map(item => item.id)) } }) : [] as InventoryBalance[],
       this.productRepository.createQueryBuilder('categoryProduct')
@@ -451,14 +451,28 @@ export class ProductService {
   }
 
   private normalizeVariants(variants: CreateProductDto['variants'] = [], existing: NonNullable<Product['variants']>, defaultCurrency: string) {
-    return variants.map(item => ({
-      id: String(item.id || randomUUID()),
-      specification: String(item.specification || '').trim(),
-      option: String(item.option || '').trim(),
-      stock: existing.find(current => current.id === item.id)?.stock || 0,
-      surcharge: Math.max(0, Number(item.surcharge) || 0),
-      surcharges: this.normalizeSurcharges(item.surcharges, defaultCurrency, item.surcharge),
-    }));
+    const now = new Date().toISOString();
+    return variants.map((item, index) => {
+      const current = existing.find(entry => entry.id === item.id);
+      const numericSort = item.sort === undefined || item.sort === null ? undefined : Number(item.sort);
+      return {
+        id: String(item.id || randomUUID()),
+        specification: String(item.specification || '').trim(),
+        option: String(item.option || '').trim(),
+        stock: current?.stock || 0,
+        surcharge: Math.max(0, Number(item.surcharge) || 0),
+        surcharges: this.normalizeSurcharges(item.surcharges, defaultCurrency, item.surcharge),
+        sort: Number.isFinite(numericSort) ? numericSort : undefined,
+        createdAt: current?.createdAt || item.createdAt || now,
+        _originalIndex: index,
+      };
+    }).sort((left, right) => {
+      const leftConfigured = left.sort !== undefined;
+      const rightConfigured = right.sort !== undefined;
+      if (leftConfigured && rightConfigured) return left.sort! - right.sort! || left._originalIndex - right._originalIndex;
+      if (leftConfigured !== rightConfigured) return leftConfigured ? -1 : 1;
+      return left.createdAt.localeCompare(right.createdAt) || left._originalIndex - right._originalIndex;
+    }).map(({ _originalIndex, ...item }) => item);
   }
 
   private normalizeImages(images: string[] | undefined, legacyImage?: string): string[] {

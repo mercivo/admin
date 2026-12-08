@@ -32,17 +32,31 @@ test('product editing and galleries support up to ten images', () => {
   expect(editor).toContain('multiple accept="image/jpeg,image/png,image/webp,image/gif"');
   expect(editor).toContain('slice(0, 10)');
   expect(gallery).toContain('aria-label="商品图片缩略图"');
+  expect(gallery).toContain('product-gallery-thumbnails');
   expect(gallery).toContain('setActive(index)');
   expect(gallery).toContain('<ProductImagePreview');
   expect(editor).toContain('<ProductImagePreview images={images}');
   expect(tableCell).toContain('<ProductImagePreview');
   expect(products).toContain('<ProductImagePreview');
   expect(preview).toContain("maxHeight: 'calc(100vh - 150px)'");
+  expect(preview).toContain('modalRender={modal =>');
+  expect(preview).toContain('event.stopPropagation()');
   expect(preview).toContain('absolute inset-0 h-full w-full min-h-0 min-w-0 object-contain');
   expect(preview).toContain('className="h-full w-full min-h-0 min-w-0 object-contain"');
   expect(renderer).toContain('onNavigate(String(product.id))');
   expect(renderer).toContain('<ProductGallery images={product.images}');
   expect(entity).toContain('images: string[] | null');
+});
+
+test('product attributes expose optional numeric sorting with a creation-order fallback', () => {
+  const editor = readFileSync(resolve(process.cwd(), 'src/pages/ProductEdit/index.tsx'), 'utf8');
+  const entity = readFileSync(resolve(process.cwd(), '../backend/src/modules/product/product.entity.ts'), 'utf8');
+  const service = readFileSync(resolve(process.cwd(), '../backend/src/modules/product/product.service.ts'), 'utf8');
+  expect(editor).toContain("{ title: '排序', width: 90 }");
+  expect(editor).toContain('variant.sort ?? null');
+  expect(entity).toContain('sort?: number; createdAt?: string');
+  expect(service).toContain('left.sort! - right.sort!');
+  expect(service).toContain('left.createdAt.localeCompare(right.createdAt)');
 });
 
 test('product badges render their shared display names in previews', () => {

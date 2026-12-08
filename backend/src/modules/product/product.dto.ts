@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsBoolean, IsNumber, IsIn, IsInt, IsArray, Min, MaxLength, ArrayMaxSize, ArrayMinSize, IsUUID } from 'class-validator';
+import { IsString, IsOptional, IsBoolean, IsNumber, IsIn, IsInt, IsArray, Min, Max, MaxLength, ArrayMaxSize, ArrayMinSize, IsUUID } from 'class-validator';
 
 export class BatchProductStatusDto {
   @IsArray()
@@ -21,6 +21,12 @@ export class CreateProductDto {
   sku: string;
 
   @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  sortOrder?: number | null;
+
+  @IsOptional()
   @IsString()
   description?: string;
 
@@ -41,7 +47,7 @@ export class CreateProductDto {
 
   @IsOptional()
   @IsArray()
-  variants?: Array<{ id?: string; specification: string; option: string; stock: number; surcharge: number; surcharges?: Record<string, number> }>;
+  variants?: Array<{ id?: string; specification: string; option: string; stock: number; surcharge: number; surcharges?: Record<string, number>; sort?: number; createdAt?: string }>;
 
   @IsOptional()
   @IsArray()
@@ -102,6 +108,12 @@ export class UpdateProductDto {
   sku?: string;
 
   @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  sortOrder?: number | null;
+
+  @IsOptional()
   @IsString()
   description?: string;
 
@@ -123,7 +135,7 @@ export class UpdateProductDto {
 
   @IsOptional()
   @IsArray()
-  variants?: Array<{ id?: string; specification: string; option: string; stock: number; surcharge: number; surcharges?: Record<string, number> }>;
+  variants?: Array<{ id?: string; specification: string; option: string; stock: number; surcharge: number; surcharges?: Record<string, number>; sort?: number; createdAt?: string }>;
 
   @IsOptional()
   @IsArray()

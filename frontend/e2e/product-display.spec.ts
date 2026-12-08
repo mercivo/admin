@@ -26,7 +26,7 @@ const prepareMerchant = async (page: Page) => {
   await page.addInitScript(() => {
     localStorage.setItem('mercivo_access_token', 'e30.eyJpYXQiOjQwNzA5MDg4MDAsImV4cCI6NDA3MDk5NTIwMH0.signature');
     localStorage.setItem('mercivo_user', JSON.stringify({ role: 'admin', account: '13800000000' }));
-    localStorage.setItem('mercivo_tenant', JSON.stringify({ permissions: ['page.products', 'product.create', 'product.edit'] }));
+    localStorage.setItem('mercivo_tenant', JSON.stringify({ permissions: ['page.products', 'product.create', 'product.edit', 'page.storefront.products'] }));
   });
   await page.route('**/api/v1/**', route => {
     const url = route.request().url();
@@ -65,9 +65,98 @@ test('product list renders an identical Chinese and English name only once', asy
 test('product create and edit pages do not render the inventory reminder card', async ({ page }) => {
   await prepareMerchant(page);
   await page.goto('http://localhost:8088/products/new');
+  await expect(page.getByRole('heading', { name: '新建商品', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '预览前台' })).toHaveCount(0);
   await expect(page.getByText('库存提醒', { exact: true })).toHaveCount(0);
   await page.goto('http://localhost:8088/products/product-1/edit');
+  await expect(page.getByRole('heading', { name: '编辑商品', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '预览前台' })).toHaveCount(0);
   await expect(page.getByText('库存提醒', { exact: true })).toHaveCount(0);
+  await page.goto('/products/product-1');
+  await expect(page.getByText(product.nameZh, { exact: true }).first()).toBeVisible();
+});
+
+test('product images open independently in the list, cards and pool', async ({ page }) => {
+  await prepareMerchant(page);
+  const secondImage = product.img.replace('%237c6ef5', '%2300ff00');
+  const samples = [
+    { nameZh: '仅图集', images: [product.img], img: '' },
+    { nameZh: '仅主图', images: undefined },
+    { nameZh: '空白图集', images: [' '] },
+    { nameZh: '多图商品', images: [product.img, secondImage] },
+    { nameZh: '无图商品', images: [], img: '' },
+  ].map((sample, index) => ({ ...product, ...sample, id: `sample-${index}` }));
+  await page.route(/\/api\/v1\/(product|storefront\/product-pool)(?:\?|$)/, route => route.fulfill({
+    json: { data: { items: samples, total: samples.length, page: 1, pageSize: 20, categories: [], categoryCounts: {}, summary: { categoryCounts: {}, totalProducts: samples.length } } },
+  }));
+  const verifyPreviews = async () => {
+    for (const sample of samples.slice(0, 4)) {
+      await page.getByRole('button', { name: `预览${sample.nameZh}`, exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: sample.nameZh, exact: true });
+      await expect(dialog.getByRole('img', { name: `${sample.nameZh} 1` })).toBeVisible();
+      const next = dialog.getByRole('button', { name: '下一张商品图片' });
+      if (sample.nameZh === '多图商品') {
+        await next.click();
+        await expect(dialog.getByRole('img', { name: `${sample.nameZh} 2` })).toBeVisible();
+      } else {
+        await expect(next).toHaveCount(0);
+      }
+      await dialog.getByRole('button', { name: /关闭|Close/ }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+    await expect(page.getByRole('button', { name: '无图商品不可预览' })).toBeDisabled();
+  };
+  await page.goto('/products');
+  await verifyPreviews();
+  await page.getByRole('button', { name: '图片视图' }).click();
+  await verifyPreviews();
+  await page.goto('/storefront/products');
+  await verifyPreviews();
+});
+
+test('product sort order is editable on create and blank for legacy products', async ({ page }) => {
+  await prepareMerchant(page);
+  let savedSortOrder: number | null | undefined;
+  await page.route(/\/api\/v1\/product(?:\/product-1)?$/, route => {
+    const method = route.request().method();
+    if (method === 'POST' || method === 'PUT') {
+      savedSortOrder = route.request().postDataJSON().sortOrder;
+      return route.fulfill({ json: { data: { ...product, sortOrder: savedSortOrder } } });
+    }
+    if (route.request().url().endsWith('/product-1')) {
+      return route.fulfill({ json: { data: { ...product, sortOrder: savedSortOrder } } });
+    }
+    return route.fallback();
+  });
+  await page.goto('http://localhost:8088/products/new');
+  const sortOrder = page.getByRole('spinbutton', { name: '商品序号' });
+  const labels = page.locator('label[for="product-sort-order"]').locator('../..').locator('label');
+  const expectedLabels = ['商品分类', '商品序号', '商品标签', '商品标记', '点赞数量'];
+  await expect(labels).toHaveText(expectedLabels);
+  await expect(page.getByRole('heading', { name: '商品分类', exact: true })).toHaveCount(0);
+  await expect(sortOrder).toHaveValue('');
+  await sortOrder.fill('20');
+  await expect(sortOrder).toHaveValue('20');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => savedSortOrder).toBe(20);
+  await page.waitForURL('**/products');
+
+  savedSortOrder = undefined;
+  await page.goto('http://localhost:8088/products/product-1/edit');
+  await expect(labels).toHaveText(expectedLabels);
+  await expect(sortOrder).toHaveValue('');
+  await sortOrder.fill('0');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => savedSortOrder).toBe(0);
+  await page.waitForURL('**/products');
+  await page.goto('http://localhost:8088/products/product-1/edit');
+  await expect(sortOrder).toHaveValue('0');
+  await sortOrder.clear();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => savedSortOrder).toBeNull();
+  await page.waitForURL('**/products');
+  await page.goto('http://localhost:8088/products/product-1/edit');
+  await expect(sortOrder).toHaveValue('');
 });
 
 test('delete variant confirmation centers its icon above the copy', async ({ page }) => {
