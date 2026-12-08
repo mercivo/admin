@@ -75,6 +75,10 @@ const Editor: React.FC = () => {
   const [dirty, setDirty] = useState(false);
   const [activeDragId, setActiveDragId] = useState('');
   const [publishOpen, setPublishOpen] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const writePending = useRef(false);
+  const editRevision = useRef(0);
   const [releaseNote, setReleaseNote] = useState('');
   const [contactPreviewOpen, setContactPreviewOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null);
@@ -130,7 +134,7 @@ const Editor: React.FC = () => {
     return () => observer.disconnect();
   }, [view, sections]);
   const notify = (message: string, type: ToastType) => setToast({ message, type });
-  const commit = (next: EditorConfig) => { const normalized = { ...next, translationDescriptors: buildTranslationDescriptors(next) }; setHistory(h => [...h.slice(-39), config]); setFuture([]); setConfig(normalized); if (!initialLoad.current) setDirty(true); };
+  const commit = (next: EditorConfig) => { editRevision.current++; const normalized = { ...next, translationDescriptors: buildTranslationDescriptors(next) }; setHistory(h => [...h.slice(-39), config]); setFuture([]); setConfig(normalized); if (!initialLoad.current) setDirty(true); };
   const updateContactModal = (patch: Partial<SiteInfo>) => {
     const siteInfo = { ...config.siteInfo, ...patch, contactLabels: { ...config.siteInfo.contactLabels, ...(patch.contactLabels || {}) }, contactDetails: { ...config.siteInfo.contactDetails, ...(patch.contactDetails || {}) }, contactItems: patch.contactItems || config.siteInfo.contactItems };
     commit({ ...config, siteInfo, pages: Object.fromEntries(Object.entries(config.pages).map(([key, page]) => [key, { ...page, sections: page.sections.map(section => section.type === 'contactModal' ? { ...section, title: siteInfo.contactModalTitle, subtitle: siteInfo.contactModalSubtitle } : section) }])) });
@@ -159,20 +163,67 @@ const Editor: React.FC = () => {
     commit({ ...config, pages: { ...config.pages, [activePage]: { ...config.pages[activePage], sections: next } } });
     setSelectedId(String(active.id));
   };
-  const undo = () => { const prev = history[history.length - 1]; if (!prev) return; setFuture(f => [config, ...f]); setHistory(h => h.slice(0, -1)); setConfig(prev); setDirty(true); };
-  const redo = () => { const next = future[0]; if (!next) return; setHistory(h => [...h, config]); setFuture(f => f.slice(1)); setConfig(next); setDirty(true); };
-  const save = async () => { try { const value = { ...config, page: activePage, status: 'draft' as const }; await workspaceApi.updateConfig('siteEditor', value); setConfig(value); setDirty(false); setHistory([]); setFuture([]); notify('草稿已保存', 'success'); } catch { notify('草稿保存失败', 'error'); } };
-  const preview = async () => {
+  const undo = () => { const prev = history[history.length - 1]; if (!prev) return; editRevision.current++; setFuture(f => [config, ...f]); setHistory(h => h.slice(0, -1)); setConfig(prev); setDirty(true); };
+  const redo = () => { const next = future[0]; if (!next) return; editRevision.current++; setHistory(h => [...h, config]); setFuture(f => f.slice(1)); setConfig(next); setDirty(true); };
+  const persistDraft = async () => {
+    const revision = editRevision.current;
+    const value = { ...config, page: activePage, status: 'draft' as const };
+    await workspaceApi.updateConfig('siteEditor', value);
+    if (editRevision.current === revision) {
+      setConfig(value);
+      setDirty(false);
+      setHistory([]);
+      setFuture([]);
+    }
+  };
+  const saveDraft = async () => {
+    writePending.current = true;
+    setSavingDraft(true);
     try {
-      if (dirty && canEdit) {
-        const value = { ...config, page: activePage, status: 'draft' as const };
-        await workspaceApi.updateConfig('siteEditor', value);
-        setConfig(value); setDirty(false); setHistory([]); setFuture([]);
-      }
+      await persistDraft();
+    } finally {
+      writePending.current = false;
+      setSavingDraft(false);
+    }
+  };
+  const save = async () => {
+    if (writePending.current) return;
+    try {
+      await saveDraft();
+      notify('草稿已保存', 'success');
+    } catch { notify('草稿保存失败', 'error'); }
+  };
+  const preview = async () => {
+    if (writePending.current) return;
+    try {
+      if (dirty && canEdit) await saveDraft();
       window.open('/site-preview', '_blank', 'noopener,noreferrer');
     } catch { notify('草稿保存失败，无法打开预览', 'error'); }
   };
-  const publish = async () => { const note = releaseNote.trim(); if (!note) return notify('请填写发版备注', 'error'); try { if (!site) throw Error(); if (canEdit) await save(); const version = await siteApi.publish(site.id, note); setConfig(v => ({ ...v, status: 'published', version: version.version })); setSite(current => current ? { ...current, status: 'published', publishedVersionId: version.id } : current); setPublishOpen(false); setReleaseNote(''); notify(`版本 v${version.version} 已发布`, 'success'); } catch { notify('发布失败', 'error'); } };
+  const publish = async () => {
+    const note = releaseNote.trim();
+    if (writePending.current || !note || !site || !canPublish) return;
+    writePending.current = true;
+    setPublishing(true);
+    setPublishOpen(false);
+    const revision = editRevision.current;
+    try {
+      if (canEdit) {
+        try { await persistDraft(); }
+        catch { notify('草稿保存失败，发布未提交', 'error'); return; }
+      }
+      const version = await siteApi.publish(site.id, note);
+      const editedDuringPublish = editRevision.current !== revision;
+      setConfig(current => ({ ...current, status: editedDuringPublish ? 'draft' : 'published', version: version.version }));
+      setSite(current => current ? { ...current, status: 'published', publishedVersionId: version.id } : current);
+      setReleaseNote('');
+      notify(`版本 v${version.version} 已发布`, 'success');
+    } catch { notify('发布失败，请重试', 'error'); }
+    finally {
+      writePending.current = false;
+      setPublishing(false);
+    }
+  };
 
   const rendered = useMemo(() => sections.filter(s => s.visible && s.type !== 'contactModal'), [sections]);
   const sourcePreview = previewLanguage === translationMessages.sourceLocale;
@@ -196,10 +247,11 @@ const Editor: React.FC = () => {
         <div className="editor-icon-group"><button onClick={() => setZoom(z => Math.max(50, z - 10))} title="缩小"><ChevronDown className="h-4 w-4" /></button><span className="min-w-12 py-2 text-center text-xs">{zoom}%</span><button onClick={() => setZoom(z => Math.min(150, z + 10))} title="放大"><ChevronUp className="h-4 w-4" /></button></div>
         <div className="editor-icon-group"><button title="桌面视图" onClick={() => setView('desktop')} className={view === 'desktop' ? 'is-active' : ''}><Monitor className="h-4 w-4" /></button><button title="移动视图" onClick={() => setView('mobile')} className={view === 'mobile' ? 'is-active' : ''}><Smartphone className="h-4 w-4" /></button></div>
         <div className="editor-toolbar-actions">
-          {canEdit && <Tooltip title="保存草稿" placement="bottom"><span className="editor-toolbar-tooltip-target"><button type="button" aria-label="保存草稿" onClick={save} className="editor-toolbar-action"><Save className="h-4 w-4" /></button></span></Tooltip>}
-          <Tooltip title="站点预览" placement="bottom"><span className="editor-toolbar-tooltip-target"><button type="button" aria-label="站点预览" onClick={() => void preview()} className="editor-toolbar-action"><Eye className="h-4 w-4" /></button></span></Tooltip>
+          {canEdit && <Tooltip title="保存草稿" placement="bottom"><span className="editor-toolbar-tooltip-target"><button type="button" aria-label="保存草稿" disabled={publishing || savingDraft} onClick={save} className="editor-toolbar-action"><Save className="h-4 w-4" /></button></span></Tooltip>}
+          <Tooltip title="站点预览" placement="bottom"><span className="editor-toolbar-tooltip-target"><button type="button" aria-label="站点预览" disabled={publishing || savingDraft} onClick={() => void preview()} className="editor-toolbar-action"><Eye className="h-4 w-4" /></button></span></Tooltip>
           {canPublish && <Tooltip title={site?.status === 'published' ? '查看已发布站点' : '查看已发布站点（站点发布后可用）'} placement="bottom"><span className="editor-toolbar-tooltip-target"><button type="button" aria-label="查看已发布站点" disabled={site?.status !== 'published'} onClick={() => void openPublishedStorefront()} className="editor-toolbar-action"><Globe className="h-4 w-4" /></button></span></Tooltip>}
-          {canPublish && <Tooltip title="发布站点" placement="bottom"><span className="editor-toolbar-tooltip-target"><button type="button" aria-label="发布站点" onClick={() => setPublishOpen(true)} className="editor-toolbar-action is-primary"><Zap className="h-4 w-4" /></button></span></Tooltip>}
+          {canPublish && <Tooltip title="发布站点" placement="bottom"><span className="editor-toolbar-tooltip-target"><button type="button" aria-label="发布站点" disabled={publishing || savingDraft || !site} onClick={() => setPublishOpen(true)} className="editor-toolbar-action is-primary"><Zap className="h-4 w-4" /></button></span></Tooltip>}
+          {publishing && <span role="status" className="text-xs text-muted-foreground">发布中</span>}
         </div>
         {!canPublish && <span className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700" title="当前套餐可完整编辑并保存草稿，升级至包含站点发布权限的套餐后即可发布">当前套餐仅支持草稿</span>}
       </div>
@@ -222,7 +274,7 @@ const Editor: React.FC = () => {
       </aside>
     </div>
     {contactPreviewOpen && <SiteContactModal info={config.siteInfo} themeColor={colorWithOpacity(config.themeColor, config.themeOpacity)} onClose={() => setContactPreviewOpen(false)} />}
-    <AppModal open={publishOpen} className="site-publish-modal" width={560} title="发布站点" onCancel={() => setPublishOpen(false)} cancelText="取消" okText="确认发布" onOk={() => void publish()} okButtonProps={{ disabled: !releaseNote.trim() }}><div className="space-y-5"><div className="flex gap-3"><AlertTriangle className="h-6 w-6 flex-shrink-0 text-amber-500" /><div><div className="font-semibold">发布前将自动保存所有页面</div><p className="mt-1 text-sm text-muted-foreground">发布后会生成新版本并更新访客站点。</p></div></div><Field label="发版备注"><Input.TextArea value={releaseNote} onChange={event => setReleaseNote(event.target.value)} rows={6} maxLength={1000} showCount placeholder="请填写本次发布的主要变更（必填）" /></Field></div></AppModal>
+    <AppModal open={publishOpen} className="site-publish-modal" width={560} title="发布站点" onCancel={() => setPublishOpen(false)} cancelText="取消" okText="确认发布" onOk={() => void publish()} okButtonProps={{ disabled: publishing || savingDraft || !releaseNote.trim() }}><div className="space-y-5"><div className="flex gap-3"><AlertTriangle className="h-6 w-6 flex-shrink-0 text-amber-500" /><div><div className="font-semibold">发布前将自动保存所有页面</div><p className="mt-1 text-sm text-muted-foreground">发布后会生成新版本并更新访客站点。</p></div></div><ModalFormField label="发版备注"><Input.TextArea aria-label="发版备注" variant="filled" value={releaseNote} onChange={event => setReleaseNote(event.target.value)} rows={6} maxLength={1000} showCount placeholder="请填写本次发布的主要变更（必填）" /></ModalFormField></div></AppModal>
     {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
   </div></SiteEditorDesignProvider>;
 };

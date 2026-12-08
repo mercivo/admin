@@ -38,23 +38,47 @@ test('storefront detail preview shows larger thumbnails only for multiple images
   await expect(page.locator('.product-gallery-main')).toBeVisible();
   await expect(page.locator('.product-gallery-thumbnails')).toHaveCount(0);
 
-  const secondImage = product.img.replace('AAP///', 'AAD///');
+  const images = Array.from({ length: 10 }, (_, index) =>
+    `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="120"><rect width="40" height="120" fill="hsl(${index * 30},70%,45%)"/></svg>`)}`,
+  );
   await page.route('**/api/v1/storefront/product-pool?*', route => route.fulfill({
-    json: { data: { items: [{ ...product, images: [product.img, secondImage] }], total: 1, pageSize: 50, categories: [] } },
+    json: { data: { items: [{ ...product, images }], total: 1, pageSize: 50, categories: [] } },
   }));
   await page.route('**/api/v1/public/site**', route => route.fulfill({
     json: { data: {
       siteId: 'site-1', versionId: 'version-1', version: 1, locale: 'zh_CN',
       site: { name: '测试站点', slug: 'test-site', defaultLanguage: 'zh_CN', supportedLanguages: ['zh_CN'], defaultCurrency: 'CNY' },
-      config: {}, products: [{ ...product, images: [product.img, secondImage] }], categories: [],
+      config: {}, products: [{ ...product, images }], categories: [],
     } },
   }));
   const assertGallery = async () => {
+    const strip = page.locator('.product-gallery-thumbnails');
+    const first = page.getByRole('button', { name: '查看第 1 张商品图片' });
     const second = page.getByRole('button', { name: '查看第 2 张商品图片' });
-    await expect(second).toHaveCSS('width', '88px');
-    await expect(second).toHaveCSS('height', '88px');
+    await expect(strip).toHaveCSS('overflow-x', 'auto');
+    expect(await strip.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+    for (const thumbnail of [first, second]) {
+      await expect(thumbnail).toHaveCSS('width', '88px');
+      await expect(thumbnail).toHaveCSS('height', '88px');
+      await expect(thumbnail).toHaveCSS('position', 'relative');
+      await expect(thumbnail).toHaveCSS('border-top-width', '2px');
+      const image = thumbnail.locator('img');
+      await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalHeight)).toBe(120);
+      await expect(image).toHaveCSS('position', 'absolute');
+      await expect(image).toHaveCSS('top', '0px');
+      await expect(image).toHaveCSS('left', '0px');
+      await expect(image).toHaveCSS('width', '84px');
+      await expect(image).toHaveCSS('height', '84px');
+      await expect(image).toHaveCSS('object-fit', 'contain');
+      await expect(image).toHaveCSS('object-position', '50% 50%');
+    }
+    await expect(first).toHaveCSS('border-top-color', 'rgb(124, 110, 245)');
+    await expect(second).toHaveCSS('border-top-color', 'rgb(233, 230, 239)');
     await second.click();
     await expect(second).toHaveAttribute('aria-pressed', 'true');
+    await expect(second).toHaveCSS('border-top-color', 'rgb(124, 110, 245)');
+    await expect(first).toHaveCSS('border-top-color', 'rgb(233, 230, 239)');
+    await expect(page.locator('.product-gallery-main img')).toHaveAttribute('src', images[1]);
   };
   await openDetail();
   await assertGallery();
@@ -66,6 +90,78 @@ test('storefront detail preview shows larger thumbnails only for multiple images
   await page.goto(`${process.env.STOREFRONT_BASE_URL || 'http://localhost:8080'}/?site=test-site`);
   await page.locator('.site-renderer-root').getByText(product.nameZh, { exact: true }).click();
   await assertGallery();
+});
+
+test('site publishing closes immediately, prevents repeat writes and preserves notes on failure', async ({ page }) => {
+  await prepare(page, true, 'base');
+  let saveCount = 0;
+  let publishCount = 0;
+  let finishPublish: () => void = () => {};
+  const delayedPublish = new Promise<void>(resolve => { finishPublish = resolve; });
+  const notes: string[] = [];
+  await page.route('**/api/v1/workspace/config/siteEditor', async route => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    saveCount++;
+    await route.fulfill({ status: saveCount === 1 ? 500 : 200, json: { data: {} } });
+  });
+  await page.route('**/api/v1/admin/sites/site-1/publish', async route => {
+    publishCount++;
+    notes.push(route.request().postDataJSON().releaseNote);
+    if (publishCount === 1) {
+      return route.fulfill({ status: 500, json: { message: '测试发布失败' } });
+    }
+    await delayedPublish;
+    return route.fulfill({ json: { data: { id: 'version-2', version: 2 } } });
+  });
+  await page.goto('/site-editor');
+  const publish = page.getByRole('button', { name: '发布站点', exact: true });
+  const dialog = page.getByRole('dialog', { name: '发布站点' });
+  const note = dialog.getByRole('textbox', { name: '发版备注' });
+  const confirm = dialog.getByRole('button', { name: '确认发布' });
+
+  await publish.click();
+  await note.fill('   ');
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(dialog).toBeHidden();
+  expect(saveCount).toBe(0);
+
+  await publish.click();
+  await note.fill('  测试站点发布  ');
+  await confirm.click();
+  await expect(page.getByText('草稿保存失败，发布未提交')).toBeVisible();
+  expect(publishCount).toBe(0);
+
+  await publish.click();
+  await expect(note).toHaveValue('  测试站点发布  ');
+  await confirm.click();
+  await expect(page.getByText('发布失败，请重试')).toBeVisible();
+
+  await publish.click();
+  await expect(note).toHaveValue('  测试站点发布  ');
+  await confirm.evaluate(element => {
+    (element as HTMLButtonElement).click();
+    (element as HTMLButtonElement).click();
+  });
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('发布中', { exact: true })).toBeVisible();
+  await expect(publish).toBeDisabled();
+  await expect(page.getByRole('button', { name: '保存草稿' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '站点预览' })).toBeDisabled();
+  await expect.poll(() => notes).toEqual(['测试站点发布', '测试站点发布']);
+  expect(saveCount).toBe(3);
+
+  const canvas = page.locator('.site-renderer-root');
+  await canvas.locator('[data-section-type="hero"]').click();
+  const editorInput = page.locator('.editor-right-panel textarea').first();
+  await editorInput.fill('发布期间的新草稿');
+  await expect(page.getByText('有修改待保存')).toBeVisible();
+  finishPublish();
+  await expect(page.getByText('版本 v2 已发布')).toBeVisible();
+  await expect(page.getByText('有修改待保存')).toBeVisible();
+  await expect(editorInput).toHaveValue('发布期间的新草稿');
+  await publish.click();
+  await expect(note).toHaveValue('');
 });
 
 test('site design toolbar renders compact icon actions with hover labels', async ({ page }) => {
